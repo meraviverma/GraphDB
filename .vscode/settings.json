@@ -1,0 +1,14 @@
+{
+    "sqltools.connections": [
+        {
+            "ssh": "Disabled",
+            "previewLimit": 50,
+            "server": "localhost",
+            "port": 5455,
+            "driver": "PostgreSQL",
+            "name": "AGE local",
+            "database": "agedb",
+            "username": "age"
+        }
+    ]
+}
