@@ -1005,5 +1005,83 @@ ORDER BY total_paid DESC;
 5. How do you speed up Cypher? (index the filtered property keys; check with EXPLAIN)
 
 ---
+# How recrods was resolved
 
+The resolving uses **exactly the same logic you ran by hand in steps 5 and 6**, just on more data. The pipeline never looks at the `true_id` column. That column is only used afterwards to grade the result.
+
+## The rule the pipeline follows
+
+> **Two records are the same person if they share a phone, email or address node AND have the same date of birth.**
+
+Then it **chains** those links together, and each chain becomes one Entity.
+
+That's all it knows. No names, no answer key.
+
+## Walking through one generated person
+
+Say the generator created this real person (only the generator knows this):
+```
+true_id P0042: Rohit Mehta, dob 1988-03-14, phone 9123456789,
+               email rohit.mehta77@..., address "C-12, Sector 45", Noida
+```
+And wrote 3 records for him into the CSV, two of them messy:
+
+| Record | Name | Phone | Email | Address | dob |
+|---|---|---|---|---|---|
+| G00103 | Rohit Mehta | 9123456789 | rohit.mehta77@ | C-12, Sector 45 | 1988-03-14 |
+| G00418 | R. Mehta | 9123456789 | rohit.mehta512@ (new) | C-12, Sector 45 | 1988-03-14 |
+| G00777 | Rhit Mehta | 9876543210 (new) | rohit.mehta903@ (new) | C12 Sec 45 (reformatted) | 1988-03-14 |
+
+### What the pipeline does with them
+
+**1. Loading (MERGE)** builds shared nodes automatically:
+```
+G00103 ─┬─HAS_PHONE─▶ (9123456789) ◀─HAS_PHONE─ G00418
+        └─LIVES_AT──▶ (C-12, Sector 45) ◀─LIVES_AT─ G00418
+
+G00777 ──▶ (9876543210)        ← its own phone, nobody else's
+       ──▶ (C12 Sec 45)        ← a DIFFERENT address node, because the text differs
+```
+
+**2. Linking (5d):**
+- G00103 + G00418 share a phone and an address, same dob → **SAME_AS ✅**
+- G00777 shares **no node** with either → it's never even a candidate → **no link ❌**
+
+**3. Clustering (6b):**
+- Entity G00103 = {G00103, G00418}
+- Entity G00777 = {G00777} ← the pipeline thinks this is a different person
+
+### Now the grading (evaluate.py)
+
+The answer key says all 3 records are P0042, so there are **3 true pairs**:
+```
+G00103–G00418   ✅ found
+G00103–G00777   ❌ missed
+G00418–G00777   ❌ missed
+```
+That person contributes 1 correct pair and 2 missed pairs. Across all ~500 people this adds up to:
+- **Recall** = correct pairs ÷ all true pairs → *"how many real duplicates did I find?"*
+- **Precision** = correct pairs ÷ all pairs I merged → *"how many of my merges were right?"*
+
+## The traps (why precision stays high)
+
+The generator also created **Pooja Mehta**, who lives at C-12, Sector 45 with Rohit and shares his home phone:
+```
+Pooja ─▶ (9123456789) ◀─ Rohit      shares phone + address
+dob: 1992-07-01  vs  1988-03-14     different → NO link ✅
+```
+The dob check stops the wrong merge, exactly like Sneha and Kavya earlier.
+
+A wrong merge would only happen if two different people share a node **and** happen to have the same birthday (twins in one house, for example). That's rare, so precision should be high.
+
+## Why recall will be lower, and what step 12 fixes
+
+The rule misses duplicates when:
+1. **Every identifier changed** (new phone + new email + reformatted address): they share no node, like G00777.
+2. **The dob has a typo** (1988-03-15 vs 1988-03-14): they share a node, but `a.dob = b.dob` fails.
+3. **The address text differs slightly** ("C12 Sec 45" vs "C-12, Sector 45"): it becomes two separate nodes.
+
+Step 12 fixes these with **address normalisation** (clean the text before MERGE, so both become one node), **fuzzy dob and name matching** (allow 1-day differences if the name is very similar), and **weighted scoring** instead of one strict rule.
+
+**In short:** the pipeline resolves records using only the graph (shared nodes + dob + chains), and `true_id` is the exam paper's answer key, used only to calculate the score.
 
