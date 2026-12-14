@@ -1,0 +1,24 @@
+{
+  "graph": "member360_v2",
+
+  "identifiers": {
+    "phone":   {"label": "Phone",   "rel": "HAS_PHONE", "props": {"number": "phone"}},
+    "email":   {"label": "Email",   "rel": "HAS_EMAIL", "props": {"address": "email"}},
+    "address": {"label": "Address", "rel": "LIVES_AT",  "props": {"line": "line", "city": "city", "pin": "pin"}},
+    "ssn":     {"label": "SSN",     "rel": "HAS_SSN",   "props": {"value": "ssn"}},
+    "hsid":    {"label": "HSID",    "rel": "HAS_HSID",  "props": {"value": "hsid"}}
+  },
+
+  "mandatory": [
+    {"field": "dob", "check": "exact", "when_missing": "allow"}
+  ],
+
+  "match_rules": [
+    {"name": "R1_phone_email",   "all_of": ["phone", "email"],   "enabled": true},
+    {"name": "R2_phone_ssn",     "all_of": ["phone", "ssn"],     "enabled": true},
+    {"name": "R3_phone_hsid",    "all_of": ["phone", "hsid"],    "enabled": true},
+    {"name": "R4_email_ssn",     "all_of": ["email", "ssn"],     "enabled": true},
+    {"name": "R5_ssn_hsid",      "all_of": ["ssn", "hsid"],      "enabled": true},
+    {"name": "R6_phone_address", "all_of": ["phone", "address"], "enabled": false}
+  ]
+}
